@@ -1,10 +1,11 @@
-from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message
-from argparse import Namespace
 import json
+from argparse import Namespace
 from os import environ
 
 from dotenv import load_dotenv
-from requests import request, Response
+from requests import Response, request
+
+from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message
 
 load_dotenv()
 
@@ -37,6 +38,7 @@ class ApiHandler:
             'change-status': self.alter_activation_status,
             'cs': self.alter_activation_status
         }
+
 
     def provide_api_key(self):
         try:
@@ -88,9 +90,13 @@ class ApiHandler:
         try:
             GET_CURRENT_BALANCE = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getBalance"
 
-            request_response = request(method="GET", url=GET_CURRENT_BALANCE).text
+            request_response = request(method="GET", url=GET_CURRENT_BALANCE)
+
+            self.__handle_internal_error(request_response)
+
+            balance_response = request_response.text
             
-            print(f"Your balance is: {float(request_response.split("ACCESS_BALANCE:")[1])}$")
+            print(f"Your balance is: {float(balance_response.split("ACCESS_BALANCE:")[1])}$")
         
         except Exception as error:
             print("Balance retrieval error: ", error)
@@ -101,6 +107,8 @@ class ApiHandler:
 
             request_response = request(method="GET", url=GET_ACTIVE_ACTIVATIONS)
 
+            self.__handle_internal_error(request_response)
+            
             jsoned_response = request_response.json()
 
             if jsoned_response is None:
@@ -119,28 +127,47 @@ class ApiHandler:
 
             request_response = request(method="GET", url=STATIC_WALLET_FOR_TOP_UP)
             
-            if is_error_detected(request_response.text):
-                print_error_message(request_response.text)
-                return
-
+            self.__handle_internal_error(request_response)
 
             print(f"Your address on Tron Blockchain-Network for top-up of your Grizzly-SMS account\n\nAddress:{request_response.json()['wallet_address']}")
         
         except Exception as error:
             print("Static error for TRON occured an error", error)
+
+    
     # methods requiring parameter
     # private methods for retrieval of information for calling the methods
+    def __handle_internal_error(self, request_response):
+        if is_error_detected(request_response.text):
+                print_error_message(request_response.text)
+                return
+
     def __find_country_code_by_name(self, country_name):
         try:
             service_list_request = self.__retrieve_services_list()            
+
+            self.__handle_internal_error(service_list_request)
             
-            if is_error_detected(service_list_request.text):
-                print_error_message(service_list_request.text)
-                return
-            
-            for key, value in self.__retrieve_country_list().json().items():
+            for value in self.__retrieve_country_list().json().values():
                 if value['eng'].lower() == country_name.lower():
                     return int(value['id'])
+            
+            return None
+        except Exception as error:
+            print("Met an error while trying to find country code:", error)
+
+
+    def __find_country_name_by_code(self, country_code:int):
+        try:
+            service_list_request = self.__retrieve_services_list()            
+
+            self.__handle_internal_error(service_list_request)
+
+            country_list = self.__retrieve_country_list().json()
+            
+            for value in country_list.values():
+                if value['id'] == country_code:
+                    return int(value['eng'])
             
             return None
         except Exception as error:
@@ -150,10 +177,8 @@ class ApiHandler:
     def __find_service_code_by_name(self, country_name):
         try:
             service_list_request = self.__retrieve_services_list()
-            
-            if is_error_detected(service_list_request.text):
-                print_error_message(service_list_request.text)
-                return
+
+            self.__handle_internal_error(service_list_request)
             
             for service in service_list_request.json()['services']:
                 if service['name'].lower() == country_name.lower():
@@ -186,21 +211,24 @@ class ApiHandler:
     def handle_parameter_methods(self, args:Namespace, method_name:str):
         try:
             country_code:int = self.__find_country_code_by_name(args.country) if args.country else args.country_code
-            service_code:int = self.__find_service_code_by_name(args.service) if args.service else args.service_code
-            
-            print("Request sent...")
-            
-            if method_name == 'request-number':
+            service_code = self.__find_service_code_by_name(args.service) if args.service else args.service_code
+
+            if method_name == 'request-number' or method_name == 'rn':
+                print("Requesting a number...")
                 self.dynamic_methods[method_name](service_code, country_code, args.max_price, args.min_price, args.excluded_vendors_ids, args.excluded_phone_prefixes, args.allowed_vendors_ids)
 
-            if method_name == 'get-service-price':
+            if method_name == 'get-service-price' or method_name == 'gsp':
+                print("Retrieving a service-price details...")
                 self.dynamic_methods[method_name](service_code, country_code)
 
-            if method_name == 'change-status':
+            if method_name == 'change-status' or method_name == 'chs':
+                print("Changing activation status...")
                 self.dynamic_methods[method_name](args.status_number, args.activation_id)
 
-            if method_name == 'get-status':
+            if method_name == 'get-status' or method_name == 'gs':
+                print("Getting activation status...")
                 self.dynamic_methods[method_name](args.activation_id)
+                
         except Exception as error:
             print("Error occured while executing dynamic method: ", error)
 
@@ -213,6 +241,8 @@ class ApiHandler:
                 f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getPricesV3&service={service}&country={country}")
             
             request_response = request(method="GET", url=GET_CURRENT_SERVICE_PRICE)
+
+            self.__handle_internal_error(request_response)
             
             country_name = self.__retrieve_country_list().json()[f'{country}']['eng']
             
@@ -244,31 +274,40 @@ class ApiHandler:
         provider_ids):
         try:
             NUMBER_REQUEST_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getNumberV2&service={service}&country={country if country else "any"}"
-            
+
             if max_price:
-                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&maxPrice={max_price}'
+                NUMBER_REQUEST_ENDPOINT += f'&maxPrice={max_price}'
             
             if min_price:
-                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&minPrice={min_price}'
+                NUMBER_REQUEST_ENDPOINT += f'&minPrice={min_price}'
             
             if except_provider_ids:
-                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&exceptProviderIds={except_provider_ids}'
+                NUMBER_REQUEST_ENDPOINT += f'&exceptProviderIds={except_provider_ids}'
                 
             if phone_exception:
-                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&phoneException={phone_exception}'
+                NUMBER_REQUEST_ENDPOINT += f'&phoneException={phone_exception}'
                 
             if provider_ids:
-                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&providerIds={provider_ids}'
-            
-            
-            print(NUMBER_REQUEST_ENDPOINT)
+                NUMBER_REQUEST_ENDPOINT += f'&providerIds={provider_ids}'
             
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
-            print(request_response.text)
-            print(request_response.json())
+            is_error_detected(request_response)
 
-            return request_response.json()
+            jsoned_response = request_response.json()
+
+            country_name = self.__find_country_name_by_code(int(jsoned_response.countryCode))
+
+            print("Activation number successfully purchased !")
+            print("Activation ID: ", jsoned_response["activationId"], "\n")
+            print("Activation Cost: ", jsoned_response["activationCost"], "\n")
+            print("Country of the phone number", country_name, "\n")
+            print("Phone number: ", jsoned_response["phoneNumber"], "\n")
+            print("Can get multiple SMS", bool(int(jsoned_response["canGetAnotherSms"])), "\n")
+
+            print("Purchase Time: ", jsoned_response["activationTime"], "\n")
+            print("Activation Ends in: ", jsoned_response["activationEnd"], "\n")
+            print("Activation Cancel Time: ", jsoned_response["activationCancel"])
         
         except Exception as error:
             print("Error occured while requesting service number:", error)
@@ -278,13 +317,12 @@ class ApiHandler:
             ACTIVATION_STATUS_ALTER_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=setStatus&status={status}&id={_id}"
 
             request_response = request(
-                method="POST", url=ACTIVATION_STATUS_ALTER_ENDPOINT
+                method="GET", url=ACTIVATION_STATUS_ALTER_ENDPOINT
             )
 
-            print(request_response.text)
-            print(request_response.json())
+            self.__handle_internal_error(request_response)
             
-            return request_response.json()
+            print(request_response.json())
         
         except Exception as error:
             print("Error occured while changing activation status: ", error)
@@ -292,12 +330,16 @@ class ApiHandler:
     def get_activation_status(self, _id):
         try:
             ACTIVATION_STATUS_RETRIEVE_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?{grizzly_api_key}=api_key&action=getStatusV2&id={_id}"
-            
+
+
             request_response = request(method="GET", url=ACTIVATION_STATUS_RETRIEVE_ENDPOINT)
-            
+
             print(request_response.text)
             print(request_response.json())
 
-            return request_response.json()
+            self.__handle_internal_error(request_response)
+
+            print(request_response.json())
+            
         except Exception as error:
             print("Error occured while retrieving activation status: ", error)

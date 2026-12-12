@@ -5,6 +5,7 @@ import sys
 
 from grizlly_cli.program_run import execute_program
 
+
 def main():
     try:
         execute_program()

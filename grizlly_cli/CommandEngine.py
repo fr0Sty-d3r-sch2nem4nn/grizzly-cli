@@ -1,6 +1,7 @@
 from grizlly_cli.ArgumentParser import ArgsHandler
 from grizlly_cli.utilities.ApiHandler import ApiHandler, grizzly_api_key
 
+
 class CommandEngine:
     def __init__(self):
             self.arguments = ArgsHandler().arguments
@@ -12,8 +13,7 @@ class CommandEngine:
                 return
 
     def command_run(self):
-        try:
-                
+        try:    
                 if self.api_handler.static_methods.get(self.arguments.command):
                     self.api_handler.static_methods[self.arguments.command]()
                     return
