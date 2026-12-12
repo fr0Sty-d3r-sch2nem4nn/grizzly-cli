@@ -292,7 +292,7 @@ class ApiHandler:
             
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
-            is_error_detected(request_response)
+            self.__handle_internal_error(request_response)
 
             jsoned_response = request_response.json()
 
@@ -334,12 +334,9 @@ class ApiHandler:
 
             request_response = request(method="GET", url=ACTIVATION_STATUS_RETRIEVE_ENDPOINT)
 
-            print(request_response.text)
-            print(request_response.json())
-
             self.__handle_internal_error(request_response)
 
             print(request_response.json())
-            
+
         except Exception as error:
             print("Error occured while retrieving activation status: ", error)
