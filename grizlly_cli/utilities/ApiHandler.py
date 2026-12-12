@@ -1,3 +1,4 @@
+from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message
 from argparse import Namespace
 import json
 from os import environ
@@ -117,6 +118,11 @@ class ApiHandler:
             STATIC_WALLET_FOR_TOP_UP = f"https://api.grizzlysms.com/public/crypto/wallet?api_key={grizzly_api_key}&coin=usdt&network=tron"
 
             request_response = request(method="GET", url=STATIC_WALLET_FOR_TOP_UP)
+            
+            if is_error_detected(request_response.text):
+                print_error_message(request_response.text)
+                return
+
 
             print(f"Your address on Tron Blockchain-Network for top-up of your Grizzly-SMS account\n\nAddress:{request_response.json()['wallet_address']}")
         
@@ -126,6 +132,12 @@ class ApiHandler:
     # private methods for retrieval of information for calling the methods
     def __find_country_code_by_name(self, country_name):
         try:
+            service_list_request = self.__retrieve_services_list()            
+            
+            if is_error_detected(service_list_request.text):
+                print_error_message(service_list_request.text)
+                return
+            
             for key, value in self.__retrieve_country_list().json().items():
                 if value['eng'].lower() == country_name.lower():
                     return int(value['id'])
@@ -137,7 +149,13 @@ class ApiHandler:
     
     def __find_service_code_by_name(self, country_name):
         try:
-            for service in self.__retrieve_services_list().json()['services']:
+            service_list_request = self.__retrieve_services_list()
+            
+            if is_error_detected(service_list_request.text):
+                print_error_message(service_list_request.text)
+                return
+            
+            for service in service_list_request.json()['services']:
                 if service['name'].lower() == country_name.lower():
                     return service['code']
         
@@ -148,7 +166,7 @@ class ApiHandler:
     def __retrieve_country_list(self)->Response:
         try:
             GET_COUNTRIES_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getCountries"
-
+    
             request_response = request(method="GET", url=GET_COUNTRIES_ENDPOINT)
         
             return request_response
@@ -191,10 +209,10 @@ class ApiHandler:
             if service is None or country is None:
                 raise Exception("Cannot perform any action as one of the inputs required is None")
 
-            GET_CURRENT_COUNTRY = (
+            GET_CURRENT_SERVICE_PRICE = (
                 f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getPricesV3&service={service}&country={country}")
-
-            request_response = request(method="GET", url=GET_CURRENT_COUNTRY)
+            
+            request_response = request(method="GET", url=GET_CURRENT_SERVICE_PRICE)
             
             country_name = self.__retrieve_country_list().json()[f'{country}']['eng']
             
@@ -213,6 +231,8 @@ class ApiHandler:
             
         except Exception as error:
             print('Error occured while retriving service prices', error)
+    
+    
     ## Phone number request
     def request_service_number(self,
         service,
@@ -223,10 +243,26 @@ class ApiHandler:
         phone_exception,
         provider_ids):
         try:
-            NUMBER_REQUEST_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getNumberV2&service={service}&country={country}"
-
-            f'maxPrice={max_price}&providerIds={provider_ids}&exceptProviderIds={except_provider_ids}&phoneException={phone_exception}&minPrice={min_price}'
-
+            NUMBER_REQUEST_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getNumberV2&service={service}&country={country if country else "any"}"
+            
+            if max_price:
+                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&maxPrice={max_price}'
+            
+            if min_price:
+                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&minPrice={min_price}'
+            
+            if except_provider_ids:
+                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&exceptProviderIds={except_provider_ids}'
+                
+            if phone_exception:
+                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&phoneException={phone_exception}'
+                
+            if provider_ids:
+                NUMBER_REQUEST_ENDPOINT = NUMBER_REQUEST_ENDPOINT + f'&providerIds={provider_ids}'
+            
+            
+            print(NUMBER_REQUEST_ENDPOINT)
+            
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
             print(request_response.text)
@@ -247,7 +283,7 @@ class ApiHandler:
 
             print(request_response.text)
             print(request_response.json())
-
+            
             return request_response.json()
         
         except Exception as error:
@@ -256,9 +292,9 @@ class ApiHandler:
     def get_activation_status(self, _id):
         try:
             ACTIVATION_STATUS_RETRIEVE_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?{grizzly_api_key}=api_key&action=getStatusV2&id={_id}"
-
+            
             request_response = request(method="GET", url=ACTIVATION_STATUS_RETRIEVE_ENDPOINT)
-
+            
             print(request_response.text)
             print(request_response.json())
 
