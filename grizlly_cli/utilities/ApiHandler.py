@@ -114,10 +114,18 @@ class ApiHandler:
             if jsoned_response is None:
                 print("No activations are active yet !")
                 return
-
-            for key, value in jsoned_response.items():
-                print(f'{key}: {value}')
         
+            for activation in jsoned_response:
+                print("Activation ID: ", activation["activationId"])
+                print("Activation Cost: ", activation["activationCost"], "$")
+                print("Activation status: ", activation['activationStatus'], "\n")
+                print("Country of the phone number: ", activation['countryName'])
+                print("Code of the country of the phone number: ", activation['countryCode'])
+                print("Phone number: ", activation["phoneNumber"], "\n")
+                print("Can get multiple SMS: ", bool(int(activation["canGetAnotherSms"])), "\n")
+                print("SMS Code: ", activation['smsCode'] if len(activation['smsCode']) > 0 else "No code has been sent yet")
+                print("SMS Text: ",  activation['smsText'] if len(activation['smsText']) > 0 else "No message has been sent yet.")
+                print("Purchase Time: ", activation["activationTime"], "\n")
         except Exception as error:
             print("Error occured while retrieving activation list", error)
     
@@ -133,8 +141,7 @@ class ApiHandler:
         
         except Exception as error:
             print("Static error for TRON occured an error", error)
-
-    
+            
     # methods requiring parameter
     # private methods for retrieval of information for calling the methods
     def __handle_internal_error(self, request_response):
@@ -211,7 +218,7 @@ class ApiHandler:
     def handle_parameter_methods(self, args:Namespace, method_name:str):
         try:
             country_code:int = self.__find_country_code_by_name(args.country) if args.country else args.country_code
-            service_code = self.__find_service_code_by_name(args.service) if args.service else args.service_code
+            service_code:str = self.__find_service_code_by_name(args.service) if args.service else args.service_code
 
             if method_name == 'request-number' or method_name == 'rn':
                 print("Requesting a number...")
@@ -265,10 +272,10 @@ class ApiHandler:
     
     ## Phone number request
     def request_service_number(self,
-        service,
-        country,
-        max_price,
-        min_price,
+        service:str,
+        country:int,
+        max_price:float,
+        min_price:float,
         except_provider_ids,
         phone_exception,
         provider_ids):
@@ -278,8 +285,8 @@ class ApiHandler:
             if max_price:
                 NUMBER_REQUEST_ENDPOINT += f'&maxPrice={max_price}'
             
-            if min_price:
-                NUMBER_REQUEST_ENDPOINT += f'&minPrice={min_price}'
+            if provider_ids:
+                NUMBER_REQUEST_ENDPOINT += f'&providerIds={provider_ids}'    
             
             if except_provider_ids:
                 NUMBER_REQUEST_ENDPOINT += f'&exceptProviderIds={except_provider_ids}'
@@ -287,16 +294,16 @@ class ApiHandler:
             if phone_exception:
                 NUMBER_REQUEST_ENDPOINT += f'&phoneException={phone_exception}'
                 
-            if provider_ids:
-                NUMBER_REQUEST_ENDPOINT += f'&providerIds={provider_ids}'
-            
+            if min_price:
+                NUMBER_REQUEST_ENDPOINT += f'&minPrice={min_price}'
+        
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
             self.__handle_internal_error(request_response)
 
             jsoned_response = request_response.json()
 
-            country_name = self.__find_country_name_by_code(int(jsoned_response.countryCode))
+            country_name = self.__find_country_name_by_code(int(jsoned_response['countryCode']))
 
             print("Activation number successfully purchased !")
             print("Activation ID: ", jsoned_response["activationId"], "\n")
