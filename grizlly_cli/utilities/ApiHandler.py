@@ -6,7 +6,7 @@ from os import environ
 from dotenv import load_dotenv
 from requests import Response, request
 
-from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message, error_cases
+from grizlly_cli.utilities.ErrorHandler import is_error_detected, retrieve_error_message, error_cases
 
 load_dotenv()
 
@@ -40,7 +40,7 @@ class ApiHandler:
             'chs': self.alter_activation_status
         }
         
-        self.__request_url_base = 'https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}'
+        self.__request_url_base = f'https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}'
 
     def provide_api_key(self):
         try:
@@ -146,24 +146,20 @@ class ApiHandler:
             
     # methods requiring parameter
     # private methods for retrieval of information for calling the methods
-    def __handle_internal_error(self, request_response):
+    def __handle_internal_error(self, request_response:Response):
         if is_error_detected(request_response.text):
-                print_error_message(request_response.text)
-                return
+                error_msg = retrieve_error_message(request_response.text)
+                raise Exception(error_msg)
 
-    def __find_country_code_by_name(self, country_name):
-        try:
-            service_list_request = self.__retrieve_services_list()            
-
-            self.__handle_internal_error(service_list_request)
-            
-            for value in self.__retrieve_country_list().json().values():
-                if value['eng'].lower() == country_name.lower():
-                    return int(value['id'])
-            
-            return None
-        except Exception as error:
-            print("Met an error while trying to find country code:", error)
+    def __find_country_code_by_name(self, country_name:str):
+        service_list_request = self.__retrieve_services_list()            
+        self.__handle_internal_error(service_list_request)
+        
+        for value in self.__retrieve_country_list().json().values():
+            if value['eng'].lower() == country_name.lower():
+                return int(value['id'])
+        
+        return None
 
 
     def __find_country_name_by_code(self, country_code:int):
@@ -221,14 +217,14 @@ class ApiHandler:
         try:
             country_code:int = self.__find_country_code_by_name(args.country) if args.country else args.country_code
             service_code:str = self.__find_service_code_by_name(args.service) if args.service else args.service_code
-
+            
             if method_name == 'request-number' or method_name == 'rn':
                 print("Requesting a number...")
                 self.dynamic_methods[method_name](service_code, country_code, args.max_price, args.min_price, args.excluded_vendors_ids, args.excluded_phone_prefixes, args.allowed_vendors_ids)
 
             if method_name == 'get-service-price' or method_name == 'gsp':
                 print("Retrieving a service-price details...")
-                self.dynamic_methods[method_name](service_code, country_code)
+                self.dynamic_methods[method_name](service_code, country_code, args.min_price, args.max_price)
 
             if method_name == 'change-status' or method_name == 'chs':
                 print("Changing activation status...")
@@ -240,33 +236,85 @@ class ApiHandler:
                 
         except Exception as error:
             print("Error occured while executing dynamic method: ", error)
-
-    def get_current_service_prices(self, service:int, country:int):
+    
+    @staticmethod
+    def __check_is_price_in_range(self, min_price:float | None, max_price:float | None, service_price:float):
+        is_in_range:bool= False
+        
+        if not min_price and not max_price:
+            is_in_range=True
+            return is_in_range
+        
+        if min_price and not max_price:
+            is_in_range = min_price <= service_price
+        
+        if not min_price and max_price:
+            is_in_range = service_price <= max_price
+        
+        if min_price and max_price:
+            
+            if min_price <= service_price and service_price <= max_price:
+                is_in_range = True
+        
+        return is_in_range
+    
+    @classmethod
+    def __check_is_vendors_price_in_range(self, vendors_offers:dict, min_price:float | None, max_price:float | None) -> list[str]:
+        matched_vendors:list[str]=[]
+        
+        for vendor_id, provider_offer_data in vendors_offers.items():
+            for vendor_price in provider_offer_data['price']:
+                is_in_range = self.__check_is_price_in_range(self, min_price, max_price, vendor_price)
+            
+                if is_in_range:
+                    matched_vendors.append(vendor_id)
+        
+        return matched_vendors
+    
+    def __display_service_price_data(self, country_code:str, service_data:dict, providers:list[int] | None):
+            
+            country_name = self.__retrieve_country_list().json()[country_code]['eng']
+                        
+            print(f"Offers for numbers from {country_name}")
+        
+            print(f"Average Price: {service_data['price']}$\nAmount of available numbers: {service_data['count']}\n")
+            
+            if providers and len(providers) > 0:
+                print(f"Vendors offers from {country_name}: \n")
+                
+                for provider_id in providers:
+                    print(f'Provider Id: {provider_id}')
+                    print(f'Amount of available numbers: {service_data['providers'][provider_id]['count']}')
+                    print(f"Vendor's Prices for number: {(service_data['providers'][provider_id]['price'])}\n")
+                    
+            print("====================================================\n")
+                        
+    def get_current_service_prices(self, service:int, country:int | None, min_price: float | None, max_price: float | None):
         try:
-            if service is None or country is None:
-                raise Exception("Cannot perform any action as one of the inputs required is None")
+            if not service:
+                raise Exception("Cannot perform any action if service is unknown.")
 
             GET_CURRENT_SERVICE_PRICE = (
-                f"{self.__request_url_base}&action=getPricesV3&service={service}&country={country}")
+                f"{self.__request_url_base}&action=getPricesV3&service={service}{f'&country={country}' if country else ""}")
             
-            request_response = request(method="GET", url=GET_CURRENT_SERVICE_PRICE)
+            service_price_request = request(method="GET", url=GET_CURRENT_SERVICE_PRICE)
 
-            self.__handle_internal_error(request_response)
+            self.__handle_internal_error(service_price_request)
             
-            country_name = self.__retrieve_country_list().json()[f'{country}']['eng']
+            request_response = service_price_request.json()
             
-            print(f"Offers for numbers from {country_name}")
-            
-            service_data = request_response.json()[f'{country}'][f'{service}']
-            
-            print(f"Price: {service_data['price']}$\nAmount of available numbers: {service_data['count']}")
+            for country_code in request_response:
+                is_price_in_range = False
+                service_data = request_response[country_code][f'{service}']  
                 
-            if service_data.get('providers'):
-                print(f'\nSpecific Data on providers:\n')
-                for provider_id, provider_offer_data in service_data['providers'].items():
-                    print(f'Provider Id: {provider_id}')
-                    print(f'Amount of available numbers: {provider_offer_data['count']}')
-                    print(f"Vendor's Prices for number: {(provider_offer_data['price'])}\n")
+                matched_vendors = self.__check_is_vendors_price_in_range(service_data['providers'], min_price, max_price) if service_data.get('providers') else []
+                
+                is_price_in_range = len(matched_vendors) > 0 if service_data.get('providers') else self.__check_is_price_in_range(self, min_price, max_price, float(service_data.get('price')))
+                
+                if not is_price_in_range:
+                    continue
+                
+                self.__display_service_price_data(country_code, service_data, matched_vendors)    
             
         except Exception as error:
             print('Error occured while retriving service prices', error)
@@ -299,8 +347,6 @@ class ApiHandler:
             if phone_exception:
                 NUMBER_REQUEST_ENDPOINT += f'&phoneException={phone_exception}'
                 
-            print(NUMBER_REQUEST_ENDPOINT)
-            
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
             self.__handle_internal_error(request_response)

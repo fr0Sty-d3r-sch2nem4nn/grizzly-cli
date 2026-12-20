@@ -1,4 +1,5 @@
 error_cases = {
+    "NO_KEY":"No key has been provided.",
     "BAD_KEY": "Bad key has been provided", 
     "NO_BALANCE": "Your account has not been set up and does not have a balance.", 
     "NO_NUMBERS": "You have no numbers", 
@@ -16,5 +17,5 @@ def is_error_detected(error:str):
     return error_cases.get(error) is not None
 
 
-def print_error_message(error:str):
-    print(error_cases[error])
+def retrieve_error_message(error:str) -> str:
+    return (error_cases[error])
