@@ -8,7 +8,8 @@ error_cases = {
     "NO_ACTIVATION":"No activations are available.",
     "BAD_SERVICE": "Bad service has been provided.",
     "BAD_STATUS":"Bad status has been returned.",
-    "BAD_ACTION":"Bad action has been provided",  
+    "BAD_ACTION":"Bad action has been provided",
+    "EARLY_CANCEL_DENIED": "Denied to cancel the order before 1.5 minute elapsed." 
     }
 
 def is_error_detected(error:str):

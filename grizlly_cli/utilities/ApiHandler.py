@@ -1,3 +1,4 @@
+from grizlly_cli.utilities.OrderHandler import is_valid_order_action, order_status_messages
 import json
 from argparse import Namespace
 from os import environ
@@ -5,7 +6,7 @@ from os import environ
 from dotenv import load_dotenv
 from requests import Response, request
 
-from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message
+from grizlly_cli.utilities.ErrorHandler import is_error_detected, print_error_message, error_cases
 
 load_dotenv()
 
@@ -36,9 +37,10 @@ class ApiHandler:
             'get-status': self.get_activation_status,
             'gs': self.get_activation_status,
             'change-status': self.alter_activation_status,
-            'cs': self.alter_activation_status
+            'chs': self.alter_activation_status
         }
-
+        
+        self.__request_url_base = 'https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}'
 
     def provide_api_key(self):
         try:
@@ -88,7 +90,7 @@ class ApiHandler:
 
     def get_current_balance(self):
         try:
-            GET_CURRENT_BALANCE = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getBalance"
+            GET_CURRENT_BALANCE = f"{self.__request_url_base}&action=getBalance"
 
             request_response = request(method="GET", url=GET_CURRENT_BALANCE)
 
@@ -103,7 +105,7 @@ class ApiHandler:
 
     def get_active_activations_list(self):
         try:
-            GET_ACTIVE_ACTIVATIONS = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getActiveActivations"
+            GET_ACTIVE_ACTIVATIONS = f"{self.__request_url_base}&action=getActiveActivations"
 
             request_response = request(method="GET", url=GET_ACTIVE_ACTIVATIONS)
 
@@ -197,7 +199,7 @@ class ApiHandler:
     
     def __retrieve_country_list(self)->Response:
         try:
-            GET_COUNTRIES_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getCountries"
+            GET_COUNTRIES_ENDPOINT = f"{self.__request_url_base}&action=getCountries"
     
             request_response = request(method="GET", url=GET_COUNTRIES_ENDPOINT)
         
@@ -207,7 +209,7 @@ class ApiHandler:
     
     def __retrieve_services_list(self)->Response:
         try:
-            GET_SERVICES_ENDPOINT = f"https://grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getServicesList"
+            GET_SERVICES_ENDPOINT = f"{self.__request_url_base}&action=getServicesList"
 
             request_response = request(method="GET", url=GET_SERVICES_ENDPOINT)
         
@@ -245,7 +247,7 @@ class ApiHandler:
                 raise Exception("Cannot perform any action as one of the inputs required is None")
 
             GET_CURRENT_SERVICE_PRICE = (
-                f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getPricesV3&service={service}&country={country}")
+                f"{self.__request_url_base}&action=getPricesV3&service={service}&country={country}")
             
             request_response = request(method="GET", url=GET_CURRENT_SERVICE_PRICE)
 
@@ -280,8 +282,11 @@ class ApiHandler:
         phone_exception,
         provider_ids):
         try:
-            NUMBER_REQUEST_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=getNumberV2&service={service}&country={country if country else "any"}"
-
+            NUMBER_REQUEST_ENDPOINT = f"{self.__request_url_base}&action=getNumberV2&service={service}&country={country if country else "any"}&enable_mutations=true"
+            
+            if min_price:
+                NUMBER_REQUEST_ENDPOINT += f'&minPrice={min_price}'
+                
             if max_price:
                 NUMBER_REQUEST_ENDPOINT += f'&maxPrice={max_price}'
             
@@ -294,9 +299,8 @@ class ApiHandler:
             if phone_exception:
                 NUMBER_REQUEST_ENDPOINT += f'&phoneException={phone_exception}'
                 
-            if min_price:
-                NUMBER_REQUEST_ENDPOINT += f'&minPrice={min_price}'
-        
+            print(NUMBER_REQUEST_ENDPOINT)
+            
             request_response = request(method="GET", url=NUMBER_REQUEST_ENDPOINT)
 
             self.__handle_internal_error(request_response)
@@ -321,7 +325,11 @@ class ApiHandler:
 
     def alter_activation_status(self, status, _id):
         try:
-            ACTIVATION_STATUS_ALTER_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?api_key={grizzly_api_key}&action=setStatus&status={status}&id={_id}"
+            
+            if is_valid_order_action(status) == False:
+                raise Exception("Invalid action code has been provided. Check grizzly-cli [any-command] --help to see the codes value.")
+                
+            ACTIVATION_STATUS_ALTER_ENDPOINT = f"{self.__request_url_base}&action=setStatus&status={status}&id={_id}&enable_mutations=true"
 
             request_response = request(
                 method="GET", url=ACTIVATION_STATUS_ALTER_ENDPOINT
@@ -329,21 +337,26 @@ class ApiHandler:
 
             self.__handle_internal_error(request_response)
             
-            print(request_response.json())
+            print(order_status_messages[request_response.text])
         
         except Exception as error:
-            print("Error occured while changing activation status: ", error)
+            print("Error occured while changing activation status: ", error_cases[error] if is_error_detected(error) else error)
 
     def get_activation_status(self, _id):
         try:
-            ACTIVATION_STATUS_RETRIEVE_ENDPOINT = f"https://api.grizzlysms.com/stubs/handler_api.php?{grizzly_api_key}=api_key&action=getStatusV2&id={_id}"
-
+            ACTIVATION_STATUS_RETRIEVE_ENDPOINT = f"{self.__request_url_base}&action=getStatusV2&id={_id}"
 
             request_response = request(method="GET", url=ACTIVATION_STATUS_RETRIEVE_ENDPOINT)
 
             self.__handle_internal_error(request_response)
 
-            print(request_response.json())
-
+            json_response = request_response.json();
+            
+            print("Activation Status: ", json_response['verificationType'])
+            
+            if json_response.get('sms'):
+                print("Received at: ", json_response['sms']['dateTime'])
+                print("Activation code: ", json_response['sms']['code'])
+            
         except Exception as error:
             print("Error occured while retrieving activation status: ", error)
